@@ -248,7 +248,7 @@ description: 依据 WeMod 项目动作模型、变量引擎与执行引擎的真
 
 | type | 类 | 关键字段 |
 |---|---|---|
-| `scroll_until_vision` | ScrollUntilVision | **condition**、maxScrolls=10、direction、swipeDuration=300 |
+| `scroll_until_vision` | ScrollUntilVision | **condition**、maxScrolls=10、direction、swipeDuration=300、**recognizeIntervalMs=400（每次滚动后先等页面停稳再识别的间隔，0=不等）+ recognizeTimes=2（每次滚动后最多识别几次，任一命中即停）** |
 | `wait_for_vision` | WaitForVision | **condition**、timeoutMillis=null、outputs（条件可为 `color_region` + 3.5.1 **多点找色**：命中点写 `outputs.pointVar`，再给 `tap` 的 `pointVarKey` 用） |
 | `check_vision` | CheckVision | **condition**、outputs（单次，无条件继续） |
 **网络/系统/文件/运行控制**：
@@ -741,8 +741,9 @@ JS 内可用 `runtime.*` 命名空间（**以源码 `RunCodeHandler.kt` 注册�
 
 ## 6. H5 页面与运行前菜单（runGate / window.wemod / runtime.h5）
 
-> 技能包内附 7 个可直接导入的 H5 项目包（`examples/*.axsp`，用 `node tools/validate-axsp.mjs` 校验）：
+> 技能包内附 8 个可直接导入的 H5 项目包（`examples/*.axsp`，用 `node tools/validate-axsp.mjs` 校验）：
 > - `h5-gate-menu-001.axsp` —— 最小可跑的运行前菜单（runGate + ui/menu.html：读手机尺寸换算、条件字段、参数写变量）；
+> - `h5-pick-store-001.axsp` —— **拾取 + 项目存储**：6 个按钮调 `wemod.pick`（坐标/颜色/区域/节点/滑动/多指），结果 `setVar` 给本次运行、`store.set` 落 `data/h5-store.json` 供下次回填、`file.append` 写 `data/pick-log.txt`；
 > - `h5-events-panel-001.axsp` —— 运行期事件面板（open → emit → on/wait → close，双向事件）；
 > - `elevator-inspection-fill-h5-001.axsp` —— 电梯定检填表（实填·H5 菜单版）：完整业务项目，菜单参数 → 脚本变量 → 填表流程；
 > - `h5-wizard-001.axsp` —— 多步骤向导：3 步表单（基本参数 → 选项 → 汇总确认）+ 顶部步骤条 + 上一步/下一步，第 3 步才 `wemod.start(values)`；
@@ -750,7 +751,7 @@ JS 内可用 `runtime.*` 命名空间（**以源码 `RunCodeHandler.kt` 注册�
 > - `h5-multi-select-001.axsp` —— 列表多选写数组变量：8 项复选 + 全选/反选 + 已选计数，提交 `选中项: ["A","B"]`，脚本遍历数组逐项打日志；
 > - `h5-progress-panel-001.axsp` —— 运行期进度面板（无 runGate）：脚本 `open` → 3 段 `emit(h,'progress',{percent,text,step})` → 页面进度条/日志/完成-取消 → `wait(h,'done',15000)` → `close`。
 >
-> 另有 App 示例中心的内置示例项目 `sample_project_h5_gate` / `sample_project_h5_events` / `sample_project_h5_wizard` / `sample_project_h5_form_confirm` / `sample_project_h5_multi_select` / `sample_project_h5_progress_panel`（与上面 6 个 H5 项目包一一对应，可一键创建项目）。
+> 另有 App 示例中心的内置示例项目 `sample_project_h5_gate` / `sample_project_h5_events` / `sample_project_h5_wizard` / `sample_project_h5_form_confirm` / `sample_project_h5_multi_select` / `sample_project_h5_progress_panel` / `sample_project_h5_pick`（与上面 7 个 H5 项目包一一对应，可一键创建项目）。
 
 
 > 本节是**唯一需要写 HTML** 的地方。脚本作者能看到的 H5 面只有**两个**，两面的页面侧 API 是同一个 `window.wemod`，区别在「声明在哪」与「有哪些入口」：
@@ -915,10 +916,63 @@ JS 内可用 `runtime.*` 命名空间（**以源码 `RunCodeHandler.kt` 注册�
 | 其它 | `close()` | 关闭页面 |
 | | `log(msg)` | 页面日志（logcat 关键字 `WeMod/HOST`） |
 | | `toast(msg)` | 页面轻提示 |
+| 拾取 | `pickKinds()` | 当前环境支持的拾取类型数组（先查再决定显示哪些按钮） |
+| | `pick(kind, opts?)` | **返回 Promise**：`point` / `node` / `region` / `swipe` / `multi` / `color` / `colorRegion` / `colorMulti`；结果对象、用户取消 `null`、通道不可用 **reject** |
+| 项目存储 | `store.get(key)` | 读项目 `data/h5-store.json` 里的值（没有 → `null`） |
+| | `store.set(key, value)` | 写回同一文件（整文件读改写），返回是否写成功 |
+| 项目文件 | `file.read(path)` | 读项目内文本（任意相对路径，含 `ui/`、`main.axs`） |
+| | `file.write(path, text)` / `file.append(path, text)` | 覆盖写 / 追加写；**只允许 `data/` 前缀** |
+| | `file.list(dir)` / `file.exists(path)` / `file.remove(path)` | 列目录 / 判存在 / 删除（删同样只允许 `data/`） |
 
 > `wemod.on(name, cb)` 拿到的 `data` 形态以宿主为准：写页面时用 `typeof data === 'string' ? JSON.parse(data) : data` 兜一下最稳（`wait` 返回的**确定**是 JSON 文本，见 6.6）。
 
-| 运行 | `start(values)` / `cancel()` / `rerun(values)` / `stop()` / `pause()` / `resume()` / `runState()` —— `start` 在门已完成时等价再跑一次；`stop` 只停脚本不关页面 |
+> 运行组补充：`start(values)` / `cancel()` / `rerun(values)` / `stop()` / `pause()` / `resume()` / `runState()` —— `start` 在门已完成时等价再跑一次；`stop` 只停脚本不关页面。
+
+### 6.3.1 拾取与项目存储（`wemod.pick` / `wemod.store` / `wemod.file`）
+
+三种"存东西"的边界，先分清再写：
+
+| 手段 | 生命周期 | 用途 |
+|---|---|---|
+| `wemod.setVar` | **本次运行**（脚本启动时注入变量） | 把菜单里的选择交给脚本 |
+| `wemod.store` | 跟着**项目**走（`data/h5-store.json`） | 「上次选的参数 / 上次拾取的位置」，下次打开自动回填 |
+| `wemod.file` | 跟着**项目**走（`data/` 下任意文本文件） | 日志、配置、导出的小文件；与脚本「文件操作」同一片目录 |
+
+拾取（`promise` 三态：数据 / `null` 取消 / `reject` 不可用）：
+
+```js
+var kinds = wemod.pickKinds();            // ['point','node','region','swipe','multi','color','colorRegion','colorMulti']
+
+wemod.pick('point', { x: 540, y: 960 })   // opts 可带初始准星位置（屏幕像素）
+  .then(function (p) {
+    if (!p) return;                       // 用户取消
+    wemod.setVar('坐标', p.x + ',' + p.y);
+    wemod.store.set('pick.point', p);     // 下次回填
+    wemod.file.append('data/pick-log.txt', new Date().toISOString() + ' point ' + p.x + ',' + p.y + '\n');
+  })
+  .catch(function (e) {                   // 缺无障碍 / 截图权限时 reject
+    wemod.toast('拾取通道不可用：' + e.message);
+  });
+```
+
+各 kind 的返回（坐标=屏幕像素，颜色=`#AARRGGBB`）：
+
+| kind | 返回 |
+|---|---|
+| `point` | `{ x, y }` |
+| `region` | `{ left, top, right, bottom }` |
+| `color` | `{ x, y, color }` |
+| `colorRegion` | `{ region: {left,top,right,bottom}, color }` |
+| `colorMulti` | `[ { x, y, color }, ... ]` |
+| `swipe` | `{ from: {x,y}, to: {x,y} }` |
+| `multi` | `{ points: [ {x,y}, ... ], durationMs }`（`opts.record=true` 为多指录制） |
+| `node` | `{ found: true, text, desc, className, viewId, packageName, bounds:{...}, selector, clickable, scrollable, editable }`；没取到只有 `{ found: false }` |
+
+项目文件的安全口径（宿主强校验，不会抛异常，只返回 `false`）：
+
+- **读**：项目内任意相对路径；
+- **写 / 删**：只允许 `data/` 前缀 —— 页面改不了 `ui/`、`main.axs` 这些作者源码；
+- 路径一律用正斜杠相对路径，禁 `..`、反斜杠、绝对路径。
 
 ### 6.4 `wemod.screen()` 返回的字段
 
@@ -1084,7 +1138,8 @@ if (!handle) {
 | **别依赖 `html,body{height:100%}` 撑满** | 菜单类页面建议**固定 header/footer + 中间 `overflow-y:auto`**（见 6.2）；整页定位也可用 `position:fixed; inset:0` |
 | **标题栏谁画** | `runGate.title` / `open(..., title)` **非空 = 宿主画可拖动标题栏**（右侧固定「最小化 / 关闭」）；**空 = 页面自己画**（自己画时用 `setDraggable` 决定哪块能拖动；宿主仍提供右上角兜底关闭） |
 | **页面内部滚动** | 用 CSS `overflow`（`overflow-y:auto` / `overflow:hidden`），不要指望窗口帮你滚 |
-| **调试看哪里** | logcat 关键字：`H5OverlayHost`（窗口几何 / 尺寸来源 / 贴边）、`H5RunGate`（菜单声明与解析）、`WeMod/HOST`（`runtime.h5` 调用与页面日志） |
+| **调试看哪里** | logcat 关键字：`H5OverlayHost`（窗口几何 / 尺寸来源 / 贴边）、`H5RunGate`（菜单声明与解析）、`H5Layout`（页面视口与滚动尺寸，排查白屏/只出一行）、`WeMod/HOST`（`runtime.h5` 调用与页面日志） |
+| **窗口正常但页面只渲染一行** | 典型是 CSS 依赖视口高度链（`html,body{height:100%}` + `body{display:flex}` + `.wrap{flex:1;overflow:auto}`）在悬浮窗 WebView 下塌掉：改成**不依赖视口高度**的流式布局，让页面自然高度由 WebView 滚动；先看 `adb logcat -s H5Layout` 打出的 `vw/vh/bw/bh` 再改 |
 | **`open` 返回值 / `wait` 返回值** | `open` 失败返回**空串**，必须判断；`wait` 超时/页面关闭/停止脚本返回 **`null`**，必须判断后再 `JSON.parse` |
 
 ### 6.9 H5 自查（交付前过一遍）
@@ -1094,8 +1149,10 @@ if (!handle) {
 - [ ] `runtime.h5.open` 的返回值判断了空串；`runtime.h5.wait` 的 `null` 分支已处理（超时/页面关闭/停止脚本）。
 - [ ] 窗口尺寸只靠 `<meta name="wemod-size">` / `runGate.widthDp/heightDp` / `wemod.setSize` 声明，没有用 CSS 宽高硬撑。
 - [ ] 页面里没有 `runtime.log`（脚本侧用 `console.log` / `runtime.process.log`，页面侧用 `wemod.log`）。
-- [ ] 首帧有底色（不白闪），固定 header/footer + 中间滚动（或 `position:fixed; inset:0`）。
-- [ ] 调过一遍 logcat（`H5OverlayHost` / `H5RunGate` / `WeMod/HOST`），确认窗口尺寸来源与事件名都对上。
+- [ ] 首帧有底色（不白闪），固定 header/footer + 中间滚动（或 `position:fixed; inset:0`）；**没有**依赖 `height:100%` 的视口高度链。
+- [ ] 用到 `wemod.pick` 时：`pickKinds()` 查过能力、Promise 的 `null`（取消）与 `catch`（权限不可用）都处理了。
+- [ ] 往项目里写东西只写 `data/`（`store` 自动落 `data/h5-store.json`，`file.write/append` 的路径都以 `data/` 开头），没有试图改 `ui/`、`main.axs`。
+- [ ] 调过一遍 logcat（`H5OverlayHost` / `H5RunGate` / `H5Layout` / `WeMod/HOST`），确认窗口尺寸来源与事件名都对上。
 
 ## 7. 常用设计模式
 
@@ -1210,7 +1267,7 @@ if (!handle) {
 | `click_text` / `click_image` / `click_color` | `waitFoundTimeoutMs` + `waitFoundIntervalMs`（**等到就点**：找不到按间隔轮询直到超时）、`durationMs` + `durationMsVarKey`（点击时长）、`elementRef`、`pick` |
 | `wait_for_vision` / `check_vision` | `negated`（结果取反）、`pick` |
 | `while_vision` | `negated` |
-| `scroll_until_vision` / `scroll_to_find` | `intervalMs` + `intervalMsVarKey`、`earlyEndOnNoChange`（画面无变化提前结束）、`useBezierCurve`、`outputs` |
+| `scroll_until_vision` / `scroll_to_find` | `intervalMs` + `intervalMsVarKey`、`earlyEndOnNoChange`（画面无变化提前结束）、`useBezierCurve`、`outputs`；`scroll_until_vision` 另有 **`recognizeIntervalMs`（滚动后等页面停稳再识别的间隔）+ `recognizeTimes`（每次滚动后最多识别几次）** |
 | `no_control_input` | `inputTextVarKey`、`focus/paste/backspace/enter` 四组坐标（各配 `*X/*Y/*XPct/*YPct/*PointVarKey`）、`submitTemplatePath`、`doBackspace` |
 | `ensure_screen_on` | `unlockAfterWake`（亮屏后解锁）、`wakeLockDurationMsVarKey` |
 | `run_code` | `codePath`（外部 JS 文件）、`templatePaths`、`timeoutMsVarKey` |
